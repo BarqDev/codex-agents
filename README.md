@@ -67,8 +67,9 @@ Ask Claude to delegate ("have Codex agents check X and Y in parallel"), or let i
 - **Changed files:** a run that may write ends its report with the working tree's `git status --short`, so lockfiles and generated files show up even when the report forgets them.
 - **Follow-ups:** SendMessage to a finished Codex agent starts one new Codex run with every message sent since its last answer, in order, plus the earlier task and answer as context.
 - **Seeing progress:** the subagent view streams each agent's steps; the Codex agents panel lists every run; the status line shows how many Codex agents are running and the latest step of the longest one.
+- **Stopping:** each running agent in the panel has a **Stop** button, which ends Codex and the commands it started (`codex-agent stop NAME` from a shell, or `all`). Stopping a Claude subagent that runs Codex does the same. A run whose process died without a result (a hard kill, a reboot) is marked stopped instead of showing as running forever. A `-B` task may still finish in its ChatGPT app thread.
 - **Model label:** the subagent view labels these agents with a Claude model (Haiku). That's a placeholder no request is sent to; the first line of the agent's output names the real Codex model.
-- **From a shell:** the plugin's `scripts/codex-agent` runs Codex directly (`run`, `watch`, `ps`, `limits`, `models`, `doctor`). Run it with no arguments for usage. Run logs are kept in `~/.claude/cache/codex-runs/` for 7 days.
+- **From a shell:** the plugin's `scripts/codex-agent` runs Codex directly (`run`, `watch`, `ps`, `stop`, `limits`, `models`, `doctor`). Run it with no arguments for usage. Run logs are kept in `~/.claude/cache/codex-runs/` for 7 days.
 
 ## Limits
 
@@ -78,6 +79,7 @@ Ask Claude to delegate ("have Codex agents check X and Y in parallel"), or let i
 
 ## Changes
 
+- **0.5.2** (2026-12-03): A Stop button for each running agent in the panel, and `codex-agent stop`. Runs whose process died are marked stopped instead of running forever.
 - **0.5.1** (2026-12-03): Steps read like the Codex CLI: commands show as what they do (Read, Searched, Listed, Ran), messages keep their formatting, Codex's short reasoning summaries appear, and successful reads no longer print raw output.
 - **0.5.0** (2026-11-25): `-B` runs browser tasks in the ChatGPT app's Codex, which can drive your own Chrome, through "Claude bridge" threads you create in the app (one task per thread at a time).
 - **0.4.3** (2026-11-25): `-U` loads your own Codex config, adding its document skills for Word, Excel, PowerPoint and PDF files.

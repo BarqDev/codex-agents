@@ -1,4 +1,4 @@
-export type RunState = 'running' | 'done' | 'failed'
+export type RunState = 'running' | 'done' | 'failed' | 'stopped'
 
 export type RunView = {
   id: string
@@ -9,6 +9,8 @@ export type RunView = {
   dir: string
   state: RunState
   rc: number | null
+  /** Why a stopped run stopped. */
+  reason?: string
   startedMs: number
   endedMs: number | null
   /** The newest progress lines, oldest first, timestamps stripped. */

@@ -4,10 +4,12 @@
   codex-agent-live.py fmt RUNDIR [--echo]   turn `codex exec --json` events (stdin) into readable steps
   codex-agent-live.py watch [NAME]          follow every active run live, one colored line per step
   codex-agent-live.py ps                    list recent runs with state and latest step
+  codex-agent-live.py stop ID|NAME|all      stop running runs (by run id, name, or every one)
+  codex-agent-live.py reap                  mark runs whose process is gone as stopped
 
 Each run lives in ~/.claude/cache/codex-runs/<id>/ with meta.json, status.json, progress.log, last.txt.
 """
-import json, os, re, sys, time
+import json, os, re, signal, subprocess, sys, time
 
 RUNS = os.path.expanduser("~/.claude/cache/codex-runs")
 COLORS = [36, 33, 35, 32, 34, 91, 96, 93, 95, 92]
@@ -260,6 +262,105 @@ def ps():
         print(f"{status.get('state', '?'):8} {meta.get('name', '?'):24} {elapsed(meta, status):>7}  {one_line(last, 90)}")
 
 
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def mark_stopped(d, reason, ended=None):
+    status = load(os.path.join(d, "status.json"), {})
+    if status.get("state") != "running":
+        return False
+    tmp = os.path.join(d, "status.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump({"state": "stopped", "rc": None, "reason": reason, "ended": ended or time.time()}, f)
+    os.replace(tmp, os.path.join(d, "status.json"))
+    with open(os.path.join(d, "progress.log"), "a") as f:
+        f.write(f"{time.strftime('%H:%M:%S')} ■ Stopped · {reason}\n")
+    return True
+
+
+def descendants(pid):
+    out = subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True).stdout
+    kids = {}
+    for row in out.split("\n"):
+        parts = row.split()
+        if len(parts) == 2:
+            kids.setdefault(int(parts[1]), []).append(int(parts[0]))
+    found, todo = [], [int(pid)]
+    while todo:
+        for k in kids.get(todo.pop(), []):
+            found.append(k)
+            todo.append(k)
+    return found
+
+
+def reap():
+    """A run whose wrapper process is gone (killed hard, machine slept and rebooted) is not running."""
+    n = 0
+    for d in runs():
+        meta = load(os.path.join(d, "meta.json"))
+        status = load(os.path.join(d, "status.json"), {})
+        if not meta or status.get("state") != "running" or alive(meta.get("pid")):
+            continue
+        try:
+            ended = os.path.getmtime(os.path.join(d, "progress.log"))
+        except OSError:
+            ended = None
+        n += mark_stopped(d, "its process ended without a result", ended)
+    return n
+
+
+def stop(target):
+    if not target:
+        print("usage: codex-agent stop ID|NAME|all", file=sys.stderr)
+        return 2
+    hits = []
+    for d in runs():
+        meta = load(os.path.join(d, "meta.json"))
+        status = load(os.path.join(d, "status.json"), {})
+        if not meta or status.get("state") != "running":
+            continue
+        rid = os.path.basename(d)
+        if target in ("all", rid, meta.get("name")) or rid.startswith(target):
+            hits.append((d, meta))
+    if not hits:
+        print(f"no running Codex agent matches {target!r}", file=sys.stderr)
+        return 1
+    for d, meta in hits:
+        open(os.path.join(d, "stopped"), "w").close()  # tells the wrapper it was stopped, not failed
+        pid = meta.get("pid")
+        if alive(pid):
+            # The wrapper waits on its pipeline, so end Codex and the rest of the pipeline first.
+            for p in reversed(descendants(pid)):
+                try:
+                    os.kill(p, signal.SIGTERM)
+                except OSError:
+                    pass
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+            except OSError:
+                pass
+            deadline = time.time() + 5
+            while alive(pid) and time.time() < deadline:
+                time.sleep(0.2)
+            if alive(pid):
+                for p in [int(pid)] + descendants(pid):
+                    try:
+                        os.kill(p, signal.SIGKILL)
+                    except OSError:
+                        pass
+        note = "stopped by the user"
+        if meta.get("model") == "chatgpt-app":
+            note += " (the task may still finish in its ChatGPT app thread)"
+        mark_stopped(d, note)
+        print(f"stopped {meta.get('name')} ({os.path.basename(d)})")
+    return 0
+
+
 def watch(only):
     tracked = {}  # rundir -> [offset, color, announced_state]
     first = True
@@ -300,9 +401,10 @@ def watch(only):
                     for part in unescape(line).split("\n"):
                         print(f"\033[{t[1]}m{name:>18} │\033[0m {part}", flush=True)
                 state = status.get("state")
-                if state in ("done", "failed") and t[2] != state:
+                if state in ("done", "failed", "stopped") and t[2] != state:
                     t[2] = state
-                    mark = "\033[32m✓ done" if state == "done" else f"\033[31m✗ failed (exit {status.get('rc')})"
+                    mark = ("\033[32m✓ done" if state == "done" else "\033[33m■ stopped" if state == "stopped"
+                            else f"\033[31m✗ failed (exit {status.get('rc')})")
                     print(f"\033[1;{t[1]}m■ {name}\033[0m {mark}\033[0m in {elapsed(meta, status)}", flush=True)
             first = False
             time.sleep(0.5)
@@ -317,7 +419,24 @@ if __name__ == "__main__":
     elif cmd == "watch":
         watch(sys.argv[2] if len(sys.argv) > 2 else "")
     elif cmd == "ps":
+        reap()
         ps()
+    elif cmd == "stop":
+        sys.exit(stop(sys.argv[2] if len(sys.argv) > 2 else ""))
+    elif cmd == "kill-tree":
+        for p in reversed(descendants(sys.argv[2])):
+            if p == os.getpid():
+                continue
+            try:
+                os.kill(p, signal.SIGTERM)
+            except OSError:
+                pass
+    elif cmd == "mark-stopped":
+        mark_stopped(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "stopped")
+    elif cmd == "reap":
+        n = reap()
+        if n:
+            print(f"marked {n} lost run(s) as stopped")
     else:
         print(__doc__)
         sys.exit(2)

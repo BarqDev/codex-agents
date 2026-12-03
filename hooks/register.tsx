@@ -32,13 +32,19 @@ function elapsed(run: RunView, nowMs: number): string {
 // A logged message's line breaks are written as "\\n" (a backslash as "\\\\") to keep it on one log line.
 const unescape = (text: string) => text.replace(/\\(\\|n)/g, (_, c) => (c === 'n' ? '\n' : '\\'))
 
-const ICON: Record<RunState, string> = { running: '●', done: '✓', failed: '✗' }
-const COLOR: Record<RunState, string> = { running: 'warning', done: 'success', failed: 'error' }
+const ICON: Record<RunState, string> = { running: '●', done: '✓', failed: '✗', stopped: '■' }
+const COLOR: Record<RunState, string> = { running: 'warning', done: 'success', failed: 'error', stopped: 'inactive' }
 
 // Runs the bundled wrapper's own check: Codex CLI, login, model list and tiers.
 async function doctor($: EngineInterface): Promise<{ ok: boolean; text: string }> {
   const r = await $.process.run([wrapperPath($.plugin.root), 'doctor'], { timeoutMs: 30_000 })
   return { ok: r.exitCode === 0, text: `${r.stdout}${r.stderr}`.trim() }
+}
+
+// Ends a run: Codex, the commands it started, and its wrapper; the next poll shows it as stopped.
+async function stopRun($: EngineInterface, id: string) {
+  const r = await $.process.run([wrapperPath($.plugin.root), 'stop', id], { timeoutMs: 20_000 })
+  if (r.exitCode !== 0) $.ui.toast(`Could not stop it: ${(r.stderr || r.stdout).trim().slice(0, 160)}`)
 }
 
 export const register: Register = on => {
@@ -77,6 +83,7 @@ export const register: Register = on => {
     const seen = new Set<string>()
     let lastSig = ''
     let polling = false
+    let lastReap = 0
 
     const poll = async () => {
       if (polling) return
@@ -95,7 +102,7 @@ export const register: Register = on => {
           const meta = parse(await $.fs.read(`${base}/meta.json`).catch(() => ''))
           if (!meta) continue
           const status = parse(await $.fs.read(`${base}/status.json`).catch(() => '')) ?? {}
-          const state: RunState = status.state === 'done' || status.state === 'failed' ? status.state : 'running'
+          const state: RunState = ['done', 'failed', 'stopped'].includes(status.state) ? status.state : 'running'
           const endedMs = typeof status.ended === 'number' ? status.ended * 1000 : null
           if (state !== 'running' && endedMs !== null && t - endedMs > KEEP_FINISHED_MS) continue
           const log = await $.fs.read(`${base}/progress.log`).catch(() => '')
@@ -108,12 +115,20 @@ export const register: Register = on => {
             dir: String(meta.dir ?? ''),
             state,
             rc: typeof status.rc === 'number' ? status.rc : null,
+            reason: typeof status.reason === 'string' ? status.reason : undefined,
             startedMs: Number(meta.started ?? 0) * 1000,
             endedMs,
             lines: log.split('\n').filter(l => l.trim()).slice(-TAIL_LINES),
           })
         }
         const shown = views.slice(-MAX_RUNS).reverse()
+
+        // A run whose process died without writing a result (killed hard, a reboot) would show as
+        // running forever: every 15 s while any shows as running, the wrapper marks those stopped.
+        if (views.some(r => r.state === 'running') && t - lastReap > 15_000) {
+          lastReap = t
+          void $.process.run([wrapperPath($.plugin.root), 'reap'], { timeoutMs: 15_000 }).catch(() => {})
+        }
 
         // Open the pane when an agent for this project starts after the session did.
         const fresh = shown.find(
@@ -224,8 +239,14 @@ export const register: Register = on => {
                 <Text dimColor>
                   {elapsed(run, nowMs)}
                   {run.state === 'failed' ? ` · exit ${run.rc}` : ''}
+                  {run.state === 'stopped' ? ` · ${run.reason ?? 'stopped'}` : ''}
                 </Text>
               </Button>
+              {run.state === 'running' && (
+                <Button key={`${run.id}-stop`} plain onPress={() => stopRun($, run.id)}>
+                  <Text color="error">■ Stop</Text>
+                </Button>
+              )}
               {!isOpen && (
                 <Text dimColor wrap="truncate-end">
                   {latest}

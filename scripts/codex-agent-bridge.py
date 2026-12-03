@@ -11,7 +11,7 @@ Each task takes a free thread (a lock per thread), is queued with a unique marke
 in that thread's session log until its turn completes; the turn's last message is the answer.
 The run is recorded in the same run folders as codex-agent runs, so ps, watch and the panel show it.
 """
-import argparse, glob, json, os, re, subprocess, sys, time, uuid
+import argparse, signal, glob, json, os, re, subprocess, sys, time, uuid
 
 CODEX = os.path.expanduser("~/.codex")
 LOCKS = os.path.expanduser("~/.claude/cache/codex-bridge")
@@ -246,6 +246,9 @@ def run_task(args):
 
 
 if __name__ == "__main__":
+    # A stop (codex-agent stop, or the caller ending) runs the finally blocks, so the thread's lock is freed.
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(143))
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["run", "threads"])
     ap.add_argument("--bin")

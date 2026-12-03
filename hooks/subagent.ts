@@ -311,11 +311,16 @@ export function registerCodexSubagent(on: On) {
       failure = `could not start ${argv[0]}: ${String(err).slice(0, 300)}`
     }
 
-    const answer = failure
-      ? `Codex agent failed (${failure}).\n\n${errTail.trim().slice(-1500)}`.trim()
-      : out.trim()
+    // Stopped from the Codex agents panel or `codex-agent stop`: say so, not "failed".
+    const stopped = /codex-agent: stopped|■ Stopped/.test(errTail)
+    if (stopped) failure = 'stopped by the user'
+    const answer = stopped
+      ? 'The Codex agent was stopped by the user before it finished. Its steps so far are above; ask before running it again.'
+      : failure
+        ? `Codex agent failed (${failure}).\n\n${errTail.trim().slice(-1500)}`.trim()
+        : out.trim()
     if (failure) {
-      const note = `- ✗ ${failure}\n`
+      const note = `- ${stopped ? '■' : '✗'} ${failure}\n`
       steps += note
       yield { kind: 'text', index: 0, text: note }
     }
