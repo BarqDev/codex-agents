@@ -271,8 +271,11 @@ export function registerCodexSubagent(on: On) {
       if (head) return `${MARK} \`${head[1]}\` · ${head[2]}\n\n`
       const text = line.trim()
       if (!text) return null
+      if (text.startsWith('💬 '))
+        return `\n${text.slice(3).replace(/\\(\\|n)/g, (_, c) => (c === 'n' ? '\n' : '\\'))}\n\n`
+      if (text.startsWith('🧠 ')) return `_${text.slice(3)}_\n\n`
       if (text.startsWith('$ ')) return `- \`${text.replace(/`/g, "'")}\`\n`
-      return line.startsWith('  ') ? `  - ${text}\n` : `- ${text}\n`
+      return line.startsWith('  ') ? `  - ${text.replace(/^└ /, '')}\n` : `- ${text}\n`
     }
 
     try {

@@ -78,6 +78,7 @@ Ask Claude to delegate ("have Codex agents check X and Y in parallel"), or let i
 
 ## Changes
 
+- **0.5.1** (2026-12-03): Steps read like the Codex CLI: commands show as what they do (Read, Searched, Listed, Ran), messages keep their formatting, Codex's short reasoning summaries appear, and successful reads no longer print raw output.
 - **0.5.0** (2026-11-25): `-B` runs browser tasks in the ChatGPT app's Codex, which can drive your own Chrome, through "Claude bridge" threads you create in the app (one task per thread at a time).
 - **0.4.3** (2026-11-25): `-U` loads your own Codex config, adding its document skills for Word, Excel, PowerPoint and PDF files.
 - **0.4.2** (2026-11-24): Messages sent to a Codex agent while it runs are now carried out, in order, once its current run finishes.

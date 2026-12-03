@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live progress for codex-agent runs.
 
-  codex-agent-live.py fmt RUNDIR [--echo]   turn `codex exec --json` events (stdin) into RUNDIR/progress.log
+  codex-agent-live.py fmt RUNDIR [--echo]   turn `codex exec --json` events (stdin) into readable steps
   codex-agent-live.py watch [NAME]          follow every active run live, one colored line per step
   codex-agent-live.py ps                    list recent runs with state and latest step
 
@@ -26,15 +26,130 @@ def one_line(text, limit=220):
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def unescape(line):
+    """A logged message's line breaks back as lines ("\\n" in the log, "\\\\" for a backslash)."""
+    return re.sub(r"\\(\\|n)", lambda m: "\n" if m.group(1) == "n" else "\\", line)
+
+
 def unwrap_shell(cmd):
     # Codex runs commands as `/bin/zsh -lc "..."`; show just the inner command.
     m = re.match(r'^\S*/(?:ba|z)?sh -l?c (["\'])(.*)\1$', cmd or "", re.S)
     return m.group(2).replace('\\"', '"') if m else (cmd or "")
 
 
+READ = {"cat", "head", "tail", "nl", "less", "more", "bat"}
+SEARCH = {"rg", "grep", "egrep", "ag", "ack"}
+LIST = {"ls", "find", "tree", "fd", "du"}
+# Search options that take a value, so the pattern is the first word after them.
+SEARCH_OPTS = {"-g", "--glob", "--iglob", "-t", "--type", "-T", "--type-not", "-A", "-B", "-C", "-m",
+               "--max-count", "-f", "--file", "-M", "--max-columns", "--include", "--exclude"}
+
+
+def short_path(path):
+    if len(path) <= 40:
+        return path
+    parts = path.rstrip("/").split("/")
+    return "…/" + "/".join(parts[-2:])
+
+
+def some(paths):
+    paths = [short_path(p) for p in paths]
+    return ", ".join(paths[:3]) + (f" +{len(paths) - 3} more" if len(paths) > 3 else "")
+
+
+def describe(cmd):
+    """What a shell command does, as Codex CLI shows it: [("read"|"search"|"list", text)], or None
+    when any part of it is not plain exploring (then it shows as "Ran")."""
+    import shlex
+    try:
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return None
+    segments, cur, piped = [], [], False
+    for t in tokens + [";"]:
+        if t in ("&&", "||", ";", "|", "&", ";;", "\n"):
+            # Only the first command of a pipeline says what is done (`rg x | head`).
+            if cur and not piped:
+                segments.append(cur)
+            piped = t == "|"
+            cur = []
+        elif not piped:
+            cur.append(t)
+    out = []
+    for argv in segments:
+        while argv and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", argv[0]):
+            argv = argv[1:]
+        if not argv:
+            continue
+        prog, args = os.path.basename(argv[0]), argv[1:]
+        if prog in ("cd", "true", "echo", "printf", "pwd"):
+            continue
+        if prog == "sed" and "-n" in args:
+            rest = [a for a in args if a != "-n"]
+            script = rest[0] if rest else ""
+            spans = re.findall(r"(\d+)(?:,(\d+))?p", script)
+            lines = ", ".join(f"{a}–{b}" if b else a for a, b in spans)
+            files = [a for a in rest[1:] if not a.startswith("-")]
+            if not files:
+                return None
+            out.append(("read", f"Read {some(files)}" + (f" · lines {lines}" if lines else "")))
+        elif prog in READ:
+            files = [a for a in args if not a.startswith("-") and not a.isdigit()]
+            if not files:
+                return None
+            out.append(("read", f"Read {some(files)}"))
+        elif prog == "wc":
+            files = [a for a in args if not a.startswith("-")]
+            out.append(("read", f"Counted lines in {some(files) if files else 'input'}"))
+        elif prog == "rg" and "--files" in args:
+            # `rg --files [paths]` lists files; it searches for nothing.
+            paths = [a for a in args if not a.startswith("-")]
+            out.append(("list", f"Listed files in {some(paths) if paths else 'the folder'}"))
+        elif prog in SEARCH or (prog == "git" and args[:1] == ["grep"]):
+            if prog == "git":
+                args = args[1:]
+            pattern, paths, i = None, [], 0
+            while i < len(args):
+                a = args[i]
+                if a in ("-e", "--regexp") and i + 1 < len(args):
+                    pattern = pattern or args[i + 1]
+                    i += 2
+                    continue
+                if a in SEARCH_OPTS:
+                    i += 2
+                    continue
+                if a.startswith("-"):
+                    i += 1
+                    continue
+                if pattern is None:
+                    pattern = a
+                else:
+                    paths.append(a)
+                i += 1
+            pat = one_line(pattern or "", 60).replace("`", "'")
+            out.append(("search", f"Searched for `{pat}`" + (f" in {some(paths)}" if paths else "")))
+        elif prog in LIST:
+            paths = [a for a in args if not a.startswith("-")][:1] if prog == "find" else [a for a in args if not a.startswith("-")]
+            out.append(("list", f"Listed {some(paths) if paths else 'the folder'}"))
+        else:
+            return None
+    return out or None
+
+
+ICONS = {"read": "📖", "search": "🔎", "list": "📂"}
+
+
+def human(n):
+    return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{n / 1e3:.0f}k" if n >= 1e3 else str(n)
+
+
 def fmt(rundir, echo):
+    """Turn `codex exec --json` events into readable steps, one per line in RUNDIR/progress.log:
+    messages and reasoning first, commands as what they do (Read, Searched, Listed, Ran)."""
     out = open(os.path.join(rundir, "progress.log"), "a", buffering=1)
-    started = {}
+    started, explore = {}, {}
 
     def emit(line):
         out.write(f"{time.strftime('%H:%M:%S')} {line}\n")
@@ -50,41 +165,66 @@ def fmt(rundir, echo):
         kind = ev.get("type", "")
         item = ev.get("item") or {}
         itype = item.get("type")
+        iid = item.get("id")
         if kind == "item.started":
-            started[item.get("id")] = time.time()
+            started[iid] = time.time()
             if itype == "command_execution":
-                emit(f"$ {one_line(unwrap_shell(item.get('command')).replace(chr(10), ' ⏎ '), 160)}")
+                cmd = unwrap_shell(item.get("command"))
+                steps = describe(cmd)
+                explore[iid] = steps is not None
+                if steps:
+                    for k, text in steps:
+                        emit(f"{ICONS[k]} {text}")
+                else:
+                    emit(f"⚙ Ran `{one_line(cmd.replace(chr(10), ' ⏎ '), 160).replace('`', chr(39))}`")
             elif itype == "mcp_tool_call":
-                emit(f"🔧 {item.get('server', '')}.{item.get('tool', '')}")
+                emit(f"🔧 Used {item.get('server', '')}.{item.get('tool', '')}")
             elif itype == "web_search":
-                emit(f"🔎 {one_line(item.get('query'), 120)}")
+                emit(f"🌐 Searched the web for {one_line(item.get('query'), 120)}")
         elif kind == "item.completed":
-            took = time.time() - started.pop(item.get("id"), time.time())
+            took = time.time() - started.pop(iid, time.time())
             if itype == "agent_message":
-                emit(f"💬 {one_line(item.get('text'))}")
+                # A message keeps its line breaks, written as "\\n" so it stays one log line;
+                # the panel, the subagent view and watch turn them back into lines.
+                text = (item.get("text") or "").strip()
+                if len(text) > 2000:
+                    text = text[:1999] + "…"
+                emit(f"💬 {text.replace(chr(92), chr(92) * 2).replace(chr(10), chr(92) + 'n')}")
             elif itype == "reasoning":
-                emit(f"🧠 {one_line(item.get('text'), 160)}")
+                text = one_line(re.sub(r"\*\*", "", item.get("text") or ""), 200)
+                if text:
+                    emit(f"🧠 {text}")
             elif itype == "command_execution":
                 rc = item.get("exit_code")
                 lines = [l for l in (item.get("aggregated_output") or "").splitlines() if l.strip()]
-                tail = f" · {one_line(lines[-1], 100)}" if lines else ""
-                emit(f"  {'✓' if rc == 0 else '✗'} exit {rc} · {took:.1f}s · {len(lines)} lines{tail}")
+                last = one_line(lines[-1], 120) if lines else ""
+                if explore.pop(iid, False):
+                    # Reading went fine: nothing to add. A search with no hits is not a failure.
+                    if rc == 1 and not lines:
+                        emit("  └ no matches")
+                    elif rc not in (0, None):
+                        emit(f"  └ ✗ {last or f'exit {rc}'}")
+                elif rc == 0:
+                    emit(f"  └ ✓ {len(lines)} lines of output · {took:.1f}s" if lines else f"  └ ✓ done · {took:.1f}s")
+                else:
+                    emit(f"  └ ✗ exit {rc} · {took:.1f}s" + (f" · {last}" if last else ""))
             elif itype == "file_change":
-                files = ", ".join(f"{c.get('kind', '')} {os.path.basename(c.get('path', ''))}".strip()
-                                  for c in item.get("changes") or [])
-                emit(f"✎ {one_line(files, 160)}")
+                verbs = {"add": "Added", "update": "Edited", "delete": "Deleted"}
+                for c in item.get("changes") or []:
+                    emit(f"✎ {verbs.get(c.get('kind', ''), 'Changed')} {short_path(c.get('path', ''))}")
             elif itype == "todo_list":
                 todo = item.get("items") or []
                 done = sum(1 for t in todo if t.get("completed"))
                 nxt = next((t.get("text") for t in todo if not t.get("completed")), "")
-                emit(f"☐ plan {done}/{len(todo)}" + (f" · next: {one_line(nxt, 100)}" if nxt else ""))
+                emit(f"☐ Plan {done}/{len(todo)} done" + (f" · next: {one_line(nxt, 100)}" if nxt else ""))
             elif itype == "mcp_tool_call":
-                emit(f"  {'✗' if item.get('error') else '✓'} {item.get('tool', '')} · {took:.1f}s")
+                emit(f"  └ {'✗ failed' if item.get('error') else '✓ done'} · {took:.1f}s")
             elif itype == "error":
                 emit(f"⚠ {one_line(item.get('message'))}")
         elif kind == "turn.completed":
             u = ev.get("usage") or {}
-            emit(f"■ tokens in {u.get('input_tokens', 0):,} (cached {u.get('cached_input_tokens', 0):,}) · out {u.get('output_tokens', 0):,}")
+            emit(f"■ Done · {human(u.get('input_tokens', 0))} tokens in ({human(u.get('cached_input_tokens', 0))} cached), "
+                 f"{human(u.get('output_tokens', 0))} out")
         elif kind in ("turn.failed", "error"):
             msg = (ev.get("error") or {}).get("message") if isinstance(ev.get("error"), dict) else ev.get("message")
             emit(f"⚠ {one_line(msg or json.dumps(ev))}")
@@ -157,7 +297,8 @@ def watch(only):
                 except OSError:
                     chunk = ""
                 for line in chunk.splitlines():
-                    print(f"\033[{t[1]}m{name:>18} │\033[0m {line}", flush=True)
+                    for part in unescape(line).split("\n"):
+                        print(f"\033[{t[1]}m{name:>18} │\033[0m {part}", flush=True)
                 state = status.get("state")
                 if state in ("done", "failed") and t[2] != state:
                     t[2] = state

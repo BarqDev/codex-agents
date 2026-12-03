@@ -170,7 +170,7 @@ case "$cmd" in
     [[ -n "$echo_flag" ]] && echo "▶ $model · $effort · $sandbox${userconf:+ · your Codex config}" >&2
     set +e
     "$bin" exec -m "$model" -c "model_reasoning_effort=\"$effort\"" -c "model_catalog_json=\"$CATALOG\"" \
-      "${config[@]}" --skip-git-repo-check --ephemeral "${access[@]}" -C "$dir" --json \
+      -c 'model_reasoning_summary="concise"' "${config[@]}" --skip-git-repo-check --ephemeral "${access[@]}" -C "$dir" --json \
       -o "$run/last.txt" "$prompt" </dev/null 2>"$run/stderr.log" | tee "$run/events.jsonl" | python3 "$LIVE" fmt "$run" $echo_flag
     rc=${PIPESTATUS[0]}
     set -e

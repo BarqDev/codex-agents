@@ -14,7 +14,7 @@ const now = atom({ plugin: 'codex-agents', key: 'now' } as const, 0)
 // Finished runs stay listed this long; running ones always show.
 const KEEP_FINISHED_MS = 2 * 60 * 60 * 1000
 const MAX_RUNS = 12
-const TAIL_LINES = 14
+const TAIL_LINES = 30
 
 function parse(text: string): any {
   try {
@@ -28,6 +28,9 @@ function elapsed(run: RunView, nowMs: number): string {
   const s = Math.max(0, Math.round(((run.endedMs ?? nowMs) - run.startedMs) / 1000))
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${s}s`
 }
+
+// A logged message's line breaks are written as "\\n" (a backslash as "\\\\") to keep it on one log line.
+const unescape = (text: string) => text.replace(/\\(\\|n)/g, (_, c) => (c === 'n' ? '\n' : '\\'))
 
 const ICON: Record<RunState, string> = { running: '●', done: '✓', failed: '✗' }
 const COLOR: Record<RunState, string> = { running: 'warning', done: 'success', failed: 'error' }
@@ -166,8 +169,35 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const { Box, Text, Button, Markdown } = $.ui.resolve(e)
     const list = await read($, runs)
+    // One step the way Codex CLI shows it: messages as text, thinking in italics, actions as
+    // plain lines (Read, Searched, Ran), their results dim and indented. Older runs' raw
+    // `$ command` lines still show, in a smaller monospace font.
+    const step = (raw: string, key: string) => {
+      const line = raw.replace(/^\d\d:\d\d:\d\d /, '')
+      if (line.startsWith('💬 '))
+        return (
+          <Box marginTop={1}>
+            <Markdown key={key} text={unescape(line.slice(3))} />
+          </Box>
+        )
+      if (line.startsWith('🧠 ')) return <Text italic dimColor>{line.slice(3)}</Text>
+      if (line.startsWith('  ')) return <Text dimColor>{`    ${line.trim()}`}</Text>
+      if (line.startsWith('■ ')) return <Text dimColor>{line}</Text>
+      if (line.startsWith('$ '))
+        return (
+          <Text mono size="footnote" wrap="truncate-end">
+            {line}
+          </Text>
+        )
+      return <Text>{line}</Text>
+    }
+    // The newest step worth a glance when the row is closed: an action or message, not a result.
+    const latestStep = (lines: string[]) => {
+      const pick = [...lines].reverse().find(l => !/^\d\d:\d\d:\d\d {2}/.test(l)) ?? lines.at(-1) ?? 'starting…'
+      return unescape(pick.replace(/^\d\d:\d\d:\d\d /, '').replace(/^(💬|🧠) /, '')).replace(/\s+/g, ' ')
+    }
     const open = await read($, expanded)
     const nowMs = Math.max(await read($, now), await $.clock.now())
     const running = list.filter(r => r.state === 'running').length
@@ -182,7 +212,7 @@ export const register: Register = on => {
         )}
         {list.map(run => {
           const isOpen = open === run.id
-          const latest = (run.lines.at(-1) ?? 'starting…').replace(/^\d\d:\d\d:\d\d /, '')
+          const latest = latestStep(run.lines)
           return (
             <Box flexDirection="column" marginTop={1}>
               <Button
@@ -206,11 +236,7 @@ export const register: Register = on => {
                   <Text dimColor>
                     {run.model} · {run.effort} · {run.sandbox} · {run.dir.split('/').slice(-2).join('/')}
                   </Text>
-                  {run.lines.map(line => (
-                    <Text mono size="footnote">
-                      {line}
-                    </Text>
-                  ))}
+                  {run.lines.map((line, i) => step(line, `${run.id}-${i}`))}
                 </Box>
               )}
             </Box>

@@ -160,9 +160,7 @@ def follow(path, offset, marker, run):
                     args = json.loads(p.get("arguments") or "{}")
                 except ValueError:
                     args = {}
-                run.emit(f"$ {one_line(args.get('title') or p.get('name') or 'tool call', 160)}")
-            elif kind == "response_item" and ptype == "function_call_output":
-                run.emit("  ✓ step done")
+                run.emit(f"⚙ {one_line(args.get('title') or p.get('name') or 'tool call', 160)}")
             elif kind == "event_msg" and ptype == "task_complete":
                 answer = (p.get("last_agent_message") or last_text or "").strip()
                 return (0, answer) if answer else (1, "The ChatGPT app finished the task without an answer.")
@@ -234,7 +232,7 @@ def run_task(args):
             return 1
         run.emit(f"☐ queued in {label}")
         rc, answer = follow(path, offset, marker, run)
-        run.emit("■ done" if rc == 0 else f"⚠ {one_line(answer)}")
+        run.emit("■ Done" if rc == 0 else f"⚠ {one_line(answer)}")
         run.end(rc, answer)
         if rc != 0:
             print(answer, file=sys.stderr)
