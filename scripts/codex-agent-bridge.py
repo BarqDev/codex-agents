@@ -34,7 +34,8 @@ def threads():
                 names[e["id"]] = e.get("thread_name") or ""
     except OSError:
         return []
-    found = [(n.strip(), t) for t, n in names.items() if NAME.match(n.strip())]
+    # An archived thread keeps its name in the index but has no live session log: skip it.
+    found = [(n.strip(), t) for t, n in names.items() if NAME.match(n.strip()) and rollout(t)]
     return [(t, n) for n, t in sorted(found, key=lambda x: (len(x[0]), x[0].lower()))]
 
 
