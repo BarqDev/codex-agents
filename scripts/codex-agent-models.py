@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Model and quota lookups for codex-agent.
 
-  codex-agent-models.py model CACHE TIER   newest listed model of a tier (sol, terra, luna)
+  codex-agent-models.py model CACHE TIER   newest listed model of a tier (sol, terra, luna, astra)
   codex-agent-models.py models CACHE       every model in the catalog, by priority
   codex-agent-models.py limits ROLLOUT     the latest weekly-usage snapshot in a session log
 
@@ -17,17 +17,16 @@ def family(slug):
     return (m.group(2), tuple((list(map(int, m.group(1).split("."))) + [0, 0, 0])[:3])) if m else (None, ())
 
 
-# Tiers are model families: astra (frontier, never auto-picked), sol (workhorse), terra (mid), luna (fast).
+# Tiers are model families: astra (frontier, only when asked for), sol (workhorse, the default),
+# terra (mid), luna (fast).
 # A tier resolves to the newest listed model of its family (highest version, then catalog priority).
 def model(cache, tier):
-    tier = {"top": "sol", "mid": "terra", "fast": "luna"}.get(tier.lower(), tier.lower())
-    if tier == "astra":
-        sys.exit("codex-agent: the astra tier is never auto-picked; pass -m with its slug if the user asked for it")
+    tier = {"top": "sol", "mid": "terra", "fast": "luna", "frontier": "astra"}.get(tier.lower(), tier.lower())
     models = [m for m in json.load(open(cache))["models"]
               if m.get("visibility") == "list" and m.get("supported_in_api")]
     pool = [m for m in models if family(m["slug"])[0] == tier]
     if not pool:
-        sys.exit(f"codex-agent: no listed model in tier '{tier}' (tiers: sol, terra, luna)")
+        sys.exit(f"codex-agent: no listed model in tier '{tier}' (tiers: sol, terra, luna, astra)")
     pool.sort(key=lambda m: (tuple(-v for v in family(m["slug"])[1]), m.get("priority", 999)))
     print(pool[0]["slug"])
 

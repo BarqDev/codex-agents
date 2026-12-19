@@ -27,7 +27,8 @@
 #                 faster. Driving your Chrome still needs the ChatGPT app itself.
 #   -C DIR        working directory for the task (default: current dir)
 #   -e EFFORT     low|medium|high|xhigh|max (default: medium; never "ultra", it self-delegates)
-#   -t TIER       sol (default, top non-Astra workhorse), terra (mid tier, like Sonnet), luna (fast/cheap);
+#   -t TIER       sol (default, top non-Astra workhorse), terra (mid tier, like Sonnet), luna (fast/cheap),
+#                 astra (frontier: the most capable and the most costly, only when the user asks for it);
 #                 picks the newest listed model of that family
 #   -m MODEL      override the auto-detected model (wins over -t)
 #   -o FILE       also write the final answer to FILE
@@ -119,7 +120,7 @@ case "$cmd" in
     if command -v python3 >/dev/null; then echo "✓ python3: $(command -v python3)"; else echo "✗ python3 is missing"; ok=0; fi
     if [[ -f "$CACHE" ]]; then
       echo "✓ Model list: $CACHE"
-      for t in sol terra luna; do
+      for t in sol terra luna astra; do
         if m=$(detect_model "$t" 2>/dev/null); then echo "✓ Tier $t: $m"; else echo "! Tier $t: no listed model"; fi
       done
     else

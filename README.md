@@ -1,43 +1,61 @@
 # codex-agents
 
-Use OpenAI Codex as Claude Code subagents, so delegated work runs on your ChatGPT plan's Codex allowance instead of Claude's rate limits.
+Run OpenAI Codex as Claude Code subagents. Claude hands off searches, tests and routine edits to Codex, and that work comes out of your ChatGPT plan's Codex allowance instead of Claude's rate limits.
 
-Once installed, there is nothing else to set up:
+> Have Codex agents add tests for the parser and check the API docs for stale examples.
 
-- **A `codex` subagent type.** Claude launches it with its normal Agent tool, like `Explore` or `general-purpose`. Every turn is answered by Codex, not a Claude model. It appears in the same subagent view, streams Codex's steps as it works, and hands its report back like any subagent.
-- **Built-in guidance.** The plugin adds a short section to Claude's system prompt saying when to delegate to Codex, which tier to pick and how to write the prompt. You don't need to edit your `CLAUDE.md`.
-- **A Codex agents panel** in the Claude desktop app: every Codex run with live status, elapsed time and latest step. It opens when an agent starts; `/codex-agents` opens it by hand.
-- **`/codex-setup`** checks the Codex CLI, your login and the model list, and says what to fix.
+Claude starts two Codex agents in parallel. They work like Claude's own subagents. They show up in the same subagent view, stream their steps as they work, and hand back a report.
+
+## Features
+
+- **A `codex` subagent type.** Claude starts it with its normal Agent tool. Every turn is answered by Codex, not by a Claude model.
+- **Picks the model for you.** Each tier (Sol, Terra, Luna, and Astra when you ask for it) uses the newest Codex model in its family, so new models are used as soon as they come out.
+- **Built-in guidance.** Claude's system prompt gets a short section on when to delegate, which tier to pick and how to write the task. You don't need to edit `CLAUDE.md`.
+- **A live panel** in the Claude desktop app. It lists every Codex run with its status, elapsed time and steps, and has a Stop button for each running agent.
+- **Your Chrome, when needed.** With `-B`, a task runs in the ChatGPT app's Codex, which can use your own logged-in Chrome.
 
 ## Requirements
 
-- macOS or Linux with `python3`.
-- Codex, logged in with ChatGPT. The ChatGPT desktop app bundles a current Codex CLI and is found automatically; a Codex CLI 0.100+ on your `PATH` works too, or set `CODEX_BIN`. An older Homebrew `codex` (0.9.x) is skipped.
-- Open Codex once (the app, or any `codex` command) so it saves its model list.
+- macOS or Linux, with `python3`.
+- Codex, logged in with your ChatGPT account. The ChatGPT desktop app comes with an up-to-date Codex CLI, and the plugin finds it on its own. A Codex CLI 0.100 or newer on your `PATH` also works, or you can point `CODEX_BIN` at one.
+- Open Codex once (the app, or any `codex` command) so it saves its list of models.
 
 ## Install
 
-The repository is private: you need read access to it on GitHub, and a git credential for github.com on your machine (an SSH key, or `gh auth login` then `gh auth setup-git`). The install never prompts for one.
+The repository is private. You need read access to it on GitHub, plus a git login for github.com on your machine: an SSH key, or `gh auth login` followed by `gh auth setup-git`.
 
-At the prompt of a Claude Code terminal session:
+In a Claude Code terminal session:
 
 ```
 /plugin install codex-agents --marketplace BarqDev/codex-agents
 ```
 
-Answer `y` to add the marketplace, then pick the user scope. From a shell instead:
+Answer `y` to add the marketplace, then choose the user scope.
+
+<details>
+<summary>From a shell, or in the desktop app</summary>
+
+From a shell:
 
 ```bash
 claude plugin install codex-agents --marketplace BarqDev/codex-agents
 ```
 
-In the desktop app, where `/plugin` does not run: click + next to the prompt box, then Plugins, Add marketplace with `BarqDev/codex-agents`, then Add plugin.
+In the Claude desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace**, enter `BarqDev/codex-agents`, and click **Add plugin**.
 
-Then run `/codex-setup` in a new session. It should end with `Ready: Codex subagents will work.`
+</details>
 
-### Turn it on for everyone working in a repo
+Then start a new session and run:
 
-Add this to the repo's `.claude/settings.json` and commit it. Claude Code then offers the plugin to anyone who opens the repo:
+```
+/codex-setup
+```
+
+It checks the Codex CLI, your login and the list of models. When everything is ready, it ends with `Ready: Codex subagents will work.` Otherwise it tells you what to fix.
+
+### Turn it on for a whole repo
+
+Commit this to the repo's `.claude/settings.json`. Anyone who opens the repo in Claude Code is then offered the plugin:
 
 ```json
 {
@@ -48,42 +66,132 @@ Add this to the repo's `.claude/settings.json` and commit it. Claude Code then o
 }
 ```
 
-## Using it
+## Usage
 
-Ask Claude to delegate ("have Codex agents check X and Y in parallel"), or let it choose. The guidance tells Claude to prefer Codex for delegable work.
+Ask Claude to delegate:
 
-- **Tier:** the Agent call's `model` picks it: `sonnet` = Terra (mid tier, routine work), `haiku` = Luna (trivial lookups), omitted = Sol (strongest non-frontier model, hard work). Each tier resolves to the newest Codex model of that family, so new releases are picked up automatically. Astra is never auto-picked.
-- **Options:** an optional first prompt line, `codex: -t terra -w -e high -C /path`. Without an access flag it is read-only.
-  - `-w` lets it edit files in the working directory, with no network (not even localhost).
-  - `-N` is `-w` plus network. Use it for test suites that need a local database or service. Codex's sandbox can't limit this to localhost, so it is full network.
-  - `-x` gives full access with network, for browser QA and the like.
-  - `-U` loads your own Codex config (`~/.codex/config.toml`): the plugins and tools you enabled in Codex. In practice that adds the document skills (Word, Excel, PowerPoint, PDF files) and the runtime they use; pair it with `-w` so the files can be written. Without it a run starts from a clean config.
-- **Connected apps:** your ChatGPT account's connected apps (Figma, Google Drive, Slack and so on) are available to every Codex agent, with or without `-U`.
-- **Your Chrome (`-B`):** `codex: -B` runs the task inside the ChatGPT app, whose Codex can drive your own Chrome with your logins (through the "ChatGPT for Chrome" extension). Only the app grants its Codex that access, so the plugin hands the task to the app:
-  - **One-time setup:** in the ChatGPT app, start a Codex thread, send it any message, and rename it **Claude bridge**. Each extra thread named **Claude bridge 2**, **Claude bridge 3** and so on lets one more browser task run at once; extra tasks wait for a free thread.
-  - The plugin queues the task into a free bridge thread, streams its steps, and hands back the app's final answer. The app must be open, and its model and settings apply (other flags are ignored).
-  - Each task tells Codex to ignore earlier tasks in the thread. When a thread gets long, replace it with a new one of the same name.
-  - For testing your own app without your logins, `-x` lets Codex run Playwright in a separate headless browser instead.
-- **Changed files:** a run that may write ends its report with the working tree's `git status --short`, so lockfiles and generated files show up even when the report forgets them.
-- **Follow-ups:** SendMessage to a finished Codex agent starts one new Codex run with every message sent since its last answer, in order, plus the earlier task and answer as context.
-- **Seeing progress:** the subagent view streams each agent's steps; the Codex agents panel lists every run; the status line shows how many Codex agents are running and the latest step of the longest one.
-- **Stopping:** each running agent in the panel has a **Stop** button, which ends Codex and the commands it started (`codex-agent stop NAME` from a shell, or `all`). Stopping a Claude subagent that runs Codex does the same. A run whose process died without a result (a hard kill, a reboot) is marked stopped instead of showing as running forever. A `-B` task may still finish in its ChatGPT app thread.
-- **Model label:** the subagent view labels these agents with a Claude model (Haiku). That's a placeholder no request is sent to; the first line of the agent's output names the real Codex model.
-- **From a shell:** the plugin's `scripts/codex-agent` runs Codex directly (`run`, `watch`, `ps`, `stop`, `limits`, `models`, `doctor`). Run it with no arguments for usage. Run logs are kept in `~/.claude/cache/codex-runs/` for 7 days.
+> Have Codex agents review `src/billing` and write tests for `parseInvoice`, in parallel.
 
-## Limits
+Or let Claude decide: its built-in guidance tells it to prefer Codex for work that can be handed off. Claude still does the planning, design decisions and final checks.
 
-- Codex's commands show as lines of text in the agent's view, not as separate tool-call rows.
-- A follow-up starts a fresh Codex run: Codex gets the earlier task and answer as text, not its earlier working state.
-- The usage limit that matters is your weekly Codex allowance. `codex-agent limits` shows it; when its last reading is over an hour old it makes a tiny probe call (about 10 seconds) to get a fresh one.
+### Choosing a model
 
-## Changes
+The `model` in Claude's Agent call picks the Codex tier:
 
+| Agent `model` | Codex tier | Good for |
+| --- | --- | --- |
+| *(omitted)* | **Sol** | Hard debugging, tricky changes, reviews |
+| `sonnet` | **Terra** | Routine work |
+| `haiku` | **Luna** | Quick lookups |
+| `opus` | **Astra** | The hardest problems, only when you ask for it |
+
+Astra is Codex's frontier tier: the most capable, and the fastest way to use up your weekly allowance. Claude uses it only when you ask, for example "use a Codex Astra agent to review this design." Sol stays the default.
+
+### Options
+
+A task can start with an optional `codex:` line of flags:
+
+```
+codex: -t terra -w -e high
+Add a --json flag to the export command and update its tests.
+```
+
+| Flag | Effect |
+| --- | --- |
+| *(none)* | Read-only. Codex can look at files but not change them. |
+| `-w` | Can edit files in the working directory. No network, not even localhost. |
+| `-N` | `-w` plus network, for test suites that need a local database or service. Codex can't limit this to localhost, so it's full network access. |
+| `-x` | Full access with network: no sandbox. For browser QA and deploy checks. |
+| `-B` | Runs the task in the ChatGPT app's Codex, which can use your Chrome. See [Using your Chrome](#using-your-chrome). |
+| `-U` | Loads your own Codex config (`~/.codex/config.toml`), including its document skills for Word, Excel, PowerPoint and PDF files. Use it with `-w` so the files can be saved. |
+| `-t sol\|terra\|luna\|astra` | Picks the tier directly. |
+| `-e low\|medium\|high\|xhigh\|max` | Reasoning effort. Default: `medium`. |
+| `-C <dir>` | Working directory. Default: the session's. |
+
+Apps connected to your ChatGPT account (Figma, Google Drive, Slack and so on) work in every Codex agent, with or without these flags.
+
+### Following up
+
+Send a message to a Codex agent (Claude's SendMessage) and it acts on it:
+
+- **While it's running:** the message is held and handled, in order, as soon as the current run ends.
+- **After it has finished:** a new Codex run starts. It gets every message sent since its last answer, plus the earlier task and answer for context.
+
+### Watching and stopping
+
+- **Subagent view:** each agent streams its steps much like the Codex CLI shows them: "Read `src/app.ts`", "Searched for `parseInvoice` in src", "Ran `npm test`", plus its messages and short reasoning notes.
+- **Codex agents panel:** opens when an agent starts, or with `/codex-agents`. Click a row to see its steps. Click **■ Stop** to end a running agent, along with the commands it started.
+- **Status line:** shows how many Codex agents are running and what the longest-running one is doing.
+
+If a run's process dies without a result (after a force-kill or a reboot, say), it's marked as stopped instead of looking like it's running forever.
+
+When an agent could change files (`-w`, `-N`, `-x`), its report ends with the repo's `git status --short`. That way files changed along the way, such as lockfiles and generated files, show up even if the report doesn't mention them.
+
+### Using your Chrome
+
+Only the ChatGPT app lets its Codex use your Chrome (through the "ChatGPT for Chrome" extension). So `-B` hands the task to the app, and the app's Codex does the browsing with your own logins.
+
+**One-time setup:** in the ChatGPT app, start a Codex thread, send it any message, and rename it **Claude bridge**. Each extra thread named **Claude bridge 2**, **Claude bridge 3** and so on lets one more browser task run at the same time. When every thread is busy, extra tasks wait for one to free up.
+
+Good to know:
+
+- The ChatGPT app must be open. The app's own model and settings are used, so the other flags have no effect.
+- Each task tells Codex to ignore earlier tasks in its thread. When a thread gets long, replace it with a new one of the same name.
+- Stopping a `-B` task stops it on the Claude side only. The app may still finish it in its thread.
+- To test your own app without your logins, use `-x` instead. Codex then uses Playwright in a separate headless browser.
+
+## Usage limits
+
+What limits you is your **weekly Codex allowance**. Claude checks it before starting more than 4 agents at once, and stops handing work to Codex when it reaches 98%. By default it runs up to 6 Codex agents at a time.
+
+To check the allowance yourself:
+
+```bash
+codex-agent limits
+```
+
+If the last reading is more than an hour old, this makes a tiny probe call (about 10 seconds) to get a fresh one.
+
+## Command line
+
+The plugin's `scripts/codex-agent` runs Codex directly, without Claude. It's installed under `~/.claude/plugins/cache/barqdev-codex-agents/codex-agents/<version>/scripts/`; link it into your `PATH` to use the commands below as written.
+
+| Command | What it does |
+| --- | --- |
+| `codex-agent run [flags] "task"` | Runs one task and prints the answer. Takes the same flags as above, plus `-v` to print progress live. |
+| `codex-agent watch [NAME]` | Shows every running agent live, in a terminal. |
+| `codex-agent ps` | Lists recent runs with their state and latest step. |
+| `codex-agent stop NAME\|all` | Stops running agents. |
+| `codex-agent limits` | Shows your weekly Codex usage. |
+| `codex-agent models` | Lists the available Codex models. |
+| `codex-agent doctor` | The same check as `/codex-setup`. |
+
+Run logs are kept in `~/.claude/cache/codex-runs/` for 7 days. You can override the defaults with the environment variables `CODEX_BIN`, `CODEX_AGENT_MODEL`, `CODEX_AGENT_TIER` and `CODEX_AGENT_EFFORT`.
+
+## Known limitations
+
+- **Model label:** the subagent view labels Codex agents as Haiku. Nothing is actually sent to Haiku; the first line of each agent's output names the real Codex model.
+- **No tool-call rows:** Codex's commands show as lines of text in the agent's view, not as separate tool-call rows.
+- **Follow-ups start fresh:** a follow-up gets the earlier task and answer as text, not Codex's working state from that run.
+
+## Troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| Codex agents don't start | Run `/codex-setup` and follow what it says. |
+| `-B` says no bridge thread was found | Create a Codex thread named **Claude bridge** in the ChatGPT app and send it one message. |
+| `-B` tasks are never picked up | Open the ChatGPT app. Tasks wait until it's running. |
+| An agent can't reach `localhost` | Use `-N` instead of `-w`. |
+| The install asks for a GitHub login, or fails | Check that you have access to `BarqDev/codex-agents` and that `git ls-remote https://github.com/BarqDev/codex-agents` works. |
+
+## Changelog
+
+- **0.6.0** (2026-12-19): Astra, Codex's frontier tier, is available when you ask for it, with `-t astra` or the Agent model `opus`. It uses the newest Astra model (now GPT-6.3 Astra). Sol stays the default.
 - **0.5.2** (2026-12-03): A Stop button for each running agent in the panel, and `codex-agent stop`. Runs whose process died are marked stopped instead of running forever.
 - **0.5.1** (2026-12-03): Steps read like the Codex CLI: commands show as what they do (Read, Searched, Listed, Ran), messages keep their formatting, Codex's short reasoning summaries appear, and successful reads no longer print raw output.
-- **0.5.0** (2026-11-25): `-B` runs browser tasks in the ChatGPT app's Codex, which can drive your own Chrome, through "Claude bridge" threads you create in the app (one task per thread at a time).
+- **0.5.0** (2026-11-25): `-B` runs browser tasks in the ChatGPT app's Codex, which can use your own Chrome, through "Claude bridge" threads you create in the app.
 - **0.4.3** (2026-11-25): `-U` loads your own Codex config, adding its document skills for Word, Excel, PowerPoint and PDF files.
-- **0.4.2** (2026-11-24): Messages sent to a Codex agent while it runs are now carried out, in order, once its current run finishes.
-- **0.4.1** (2026-11-22): The quota stop point is raised from 85% to 98% of weekly Codex usage.
-- **0.4.0** (2026-11-22): Follow-ups to finished agents start a new run; reports always reach the caller; `-N` adds network to `-w`; `limits` probes when its reading is stale; reports end with `git status`; the status line shows running agents.
+- **0.4.2** (2026-11-24): Messages sent to a Codex agent while it runs are carried out, in order, once its current run finishes.
+- **0.4.1** (2026-11-22): Claude now stops handing work to Codex at 98% of the weekly Codex allowance, up from 85%.
+- **0.4.0** (2026-11-22): Follow-ups to finished agents start a new run; reports always reach Claude; `-N` adds network to `-w`; `limits` makes a probe call when its reading is stale; reports end with `git status`; the status line shows running agents.
 - **0.3.0** (2026-11-21): First shared release: the `codex` subagent type, the Codex agents panel, built-in guidance and `/codex-setup`.

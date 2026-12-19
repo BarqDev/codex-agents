@@ -5,14 +5,24 @@ import type { EngineInterface, On, SessionMessage } from 'claude-code'
 // streams Codex's steps live, and hands back Codex's answer.
 export const AGENT = 'codex-agents:codex'
 
+/** The Codex tier an Agent call's model alias asks for; empty for the default (Sol). */
+export function tierFor(alias: string): string {
+  const a = alias.toLowerCase()
+  if (a.includes('sonnet')) return 'terra'
+  if (a.includes('haiku')) return 'luna'
+  if (a.includes('opus')) return 'astra'
+  return ''
+}
+
 const DESCRIPTION = [
-  'Runs the task on an OpenAI Codex agent (GPT Sol/Terra/Luna) instead of a Claude model, so it uses none of',
+  'Runs the task on an OpenAI Codex agent (GPT Sol/Terra/Luna/Astra) instead of a Claude model, so it uses none of',
   "Claude's rate limits. Prefer it over general-purpose or Explore for delegable work: code search and reading,",
   'independent implementation pieces, writing tests, bulk mechanical edits, second-opinion reviews, research summaries.',
   'It cannot use Claude-only tools (MCP connectors, the browser pane, Artifacts). The prompt must be self-contained:',
   'goal, exact files or paths, constraints, and what the answer must contain.',
   'Read-only by default. Optional first line of the prompt: `codex: <flags>` with',
-  '-t sol|terra|luna (model tier; default sol, terra when the Agent call passes model "sonnet", luna for "haiku"),',
+  '-t sol|terra|luna|astra (model tier; default sol, terra when the Agent call passes model "sonnet", luna for "haiku",',
+  'astra for "opus": the frontier tier, most capable and most costly, only when the user asks for Astra),',
   '-w (may edit files in the working directory), -N (with -w: network on, e.g. a local database for tests),',
   "-x (full access with network: browser QA, deploy checks), -U (load the user's Codex config: its document skills for Word, Excel, PowerPoint and PDF files),",
   "-e low|medium|high (effort), -C <dir> (working directory),",
@@ -187,8 +197,8 @@ export function registerCodexSubagent(on: On) {
   // Turn the Agent call's model alias into a tier, and keep the subagent itself on haiku.
   on('agent.spawn', async ($, e, next) => {
     if (e.subagentType !== AGENT) return next(e)
-    const alias = (e.model ?? '').toLowerCase()
-    const tier = alias.includes('sonnet') ? 'terra' : alias.includes('haiku') ? 'luna' : ''
+    const alias = e.model ?? ''
+    const tier = tierFor(alias)
     const hasHeader = /^\s*codex:/i.test(e.prompt)
     const hasTier = parseHeader(e.prompt).flags.includes('-t')
     const prompt =

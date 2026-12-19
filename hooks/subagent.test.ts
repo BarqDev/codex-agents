@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { fromApi, plan } from './subagent'
+import { fromApi, plan, tierFor } from './subagent'
 
 const user = (text: string) => ({ role: 'user' as const, text, toolUses: [] })
 const steps = { role: 'assistant' as const, text: '**Codex** · `gpt-6.2-sol` · high · read-only', toolUses: [] }
@@ -137,4 +137,17 @@ test('the -U flag is kept for the wrapper', async () => {
 test('the -B flag is kept for the wrapper', async () => {
   const p = plan([user('codex: -B\nOpen my Shopify admin and read the order count')] as never)
   expect(p?.kind === 'run' && p.flags).toEqual(['-B'])
+})
+
+test('the Agent model alias picks the tier, Astra only for opus', async () => {
+  expect(tierFor('')).toBe('')
+  expect(tierFor('sonnet')).toBe('terra')
+  expect(tierFor('haiku')).toBe('luna')
+  expect(tierFor('opus')).toBe('astra')
+  expect(tierFor('claude-opus-5-5')).toBe('astra')
+})
+
+test('an explicit -t astra is kept for the wrapper', async () => {
+  const p = plan([user('codex: -t astra -e high\nReview the migration plan')] as never)
+  expect(p?.kind === 'run' && p.flags).toEqual(['-t', 'astra', '-e', 'high'])
 })
