@@ -25,7 +25,7 @@ const DESCRIPTION = [
   'astra for "opus": the frontier tier, most capable and most costly, only when the user asks for Astra),',
   '-w (may edit files in the working directory), -N (with -w: network on, e.g. a local database for tests),',
   "-x (full access with network: browser QA, deploy checks), -U (load the user's Codex config: its document skills for Word, Excel, PowerPoint and PDF files),",
-  "-e low|medium|high (effort), -C <dir> (working directory),",
+  "-e low|medium|high|xhigh|max (effort, default medium; xhigh and max only for the hardest tasks or when the user asks), -C <dir> (working directory),",
   "-B (run inside the ChatGPT app, whose Codex can drive the user's own Chrome with its logins: for tasks on logged-in sites; needs the app open, uses the app's model, runs one task per \"Claude bridge\" thread the user created in the app).",
   'SendMessage to it after it finished starts a new Codex run with every message sent since its last answer.',
 ].join(' ')

@@ -186,6 +186,7 @@ Run logs are kept in `~/.claude/cache/codex-runs/` for 7 days. You can override 
 
 ## Changelog
 
+- **0.6.1** (2027-01-01): Claude now knows about the `xhigh` and `max` effort levels, and uses them only for the hardest tasks or when you ask. The Chrome bridge skips archived "Claude bridge" threads.
 - **0.6.0** (2026-12-19): Astra, Codex's frontier tier, is available when you ask for it, with `-t astra` or the Agent model `opus`. It uses the newest Astra model (now GPT-6.3 Astra). Sol stays the default.
 - **0.5.2** (2026-12-03): A Stop button for each running agent in the panel, and `codex-agent stop`. Runs whose process died are marked stopped instead of running forever.
 - **0.5.1** (2026-12-03): Steps read like the Codex CLI: commands show as what they do (Read, Searched, Listed, Ran), messages keep their formatting, Codex's short reasoning summaries appear, and successful reads no longer print raw output.
